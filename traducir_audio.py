@@ -103,12 +103,13 @@ def transcribir(modelo, archivo: Path, origen: str | None, destino: str) -> tupl
     return segmentos, idioma
 
 
-def procesar(modelo, archivo: Path, args) -> None:
+def procesar(modelo, archivo: Path, args) -> list[Path]:
+    """Transcribe y traduce un archivo; devuelve los archivos guardados."""
     print(f"\n{archivo.name}")
     segmentos, idioma = transcribir(modelo, archivo, args.de, args.a)
     if not segmentos:
         print("  No se detectó voz en el archivo.")
-        return
+        return []
 
     if idioma != args.a:
         print(f"  Traduciendo {idioma} -> {args.a}...")
@@ -124,11 +125,14 @@ def procesar(modelo, archivo: Path, args) -> None:
     carpeta.mkdir(parents=True, exist_ok=True)
     base = carpeta / f"{archivo.stem}.{idioma}"
     formatos = ["txt", "srt"] if args.formato == "ambos" else [args.formato]
+    guardados = []
     for formato in formatos:
         destino = base.with_name(f"{base.name}.{formato}")
         contenido = a_srt(segmentos) if formato == "srt" else a_txt(segmentos)
         destino.write_text(contenido, encoding="utf-8")
         print(f"  Guardado: {destino}")
+        guardados.append(destino)
+    return guardados
 
 
 def falta_gpu(error: Exception) -> bool:
@@ -165,25 +169,19 @@ def leer_argumentos(argv: list[str] | None = None):
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = leer_argumentos(argv)
+def ejecutar(args) -> list[Path]:
+    """Carga el modelo y procesa todos los archivos; devuelve los archivos guardados."""
     args.a = args.a.lower()
-
-    faltantes = [a for a in args.archivos if not a.is_file()]
-    if faltantes:
-        for archivo in faltantes:
-            print(f"No existe el archivo: {archivo}", file=sys.stderr)
-        return 1
-
     preparar_gpu_windows()
     from faster_whisper import WhisperModel
 
     print(f"Cargando el modelo '{args.modelo}' (la primera vez se descarga)...")
     modelo = WhisperModel(args.modelo, device=args.dispositivo, compute_type="auto")
 
+    guardados: list[Path] = []
     for archivo in args.archivos:
         try:
-            procesar(modelo, archivo, args)
+            guardados += procesar(modelo, archivo, args)
         except RuntimeError as error:
             if args.dispositivo != "auto" or not falta_gpu(error):
                 raise
@@ -191,7 +189,20 @@ def main(argv: list[str] | None = None) -> int:
             print("  La GPU no está lista (faltan librerías de NVIDIA). Se usa el procesador (CPU).", file=sys.stderr)
             args.dispositivo = "cpu"
             modelo = WhisperModel(args.modelo, device="cpu", compute_type="auto")
-            procesar(modelo, archivo, args)
+            guardados += procesar(modelo, archivo, args)
+    return guardados
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = leer_argumentos(argv)
+
+    faltantes = [a for a in args.archivos if not a.is_file()]
+    if faltantes:
+        for archivo in faltantes:
+            print(f"No existe el archivo: {archivo}", file=sys.stderr)
+        return 1
+
+    ejecutar(args)
     return 0
 
 

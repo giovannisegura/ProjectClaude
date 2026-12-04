@@ -12,7 +12,18 @@ Necesitas Python 3.9 o más reciente.
 pip install -r requirements.txt
 ```
 
-## Uso
+## Uso con ventana (lo más fácil)
+
+En Windows, haz doble clic en **`Abrir traductor.bat`**. En la ventana:
+
+1. Pulsa **Elegir audio…** y selecciona tu archivo.
+2. Elige el idioma de salida y la calidad.
+3. Pulsa **Transcribir**. Al terminar verás el texto en la ventana, y se guardan
+   el `.txt` y el `.srt` junto al audio.
+
+En Mac o Linux se abre con `python interfaz.py`.
+
+## Uso desde la terminal
 
 ```bash
 python traducir_audio.py entrevista.mp3 --a es
