@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Traduce archivos de audio o video a texto en el idioma que elijas.
+
+Ejemplo:
+    python traducir_audio.py entrevista.mp3 --a es
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+# Límite por petición del traductor (Google admite 5000 caracteres).
+MAX_CARACTERES = 4500
+
+# Códigos que Whisper y el traductor escriben distinto.
+CODIGOS_TRADUCTOR = {"zh": "zh-CN", "he": "iw", "jw": "jv"}
+
+
+@dataclass
+class Segmento:
+    inicio: float
+    fin: float
+    texto: str
+
+
+def marca_srt(segundos: float) -> str:
+    """Convierte segundos al formato de tiempo de los subtítulos: 00:01:02,345."""
+    milisegundos = max(0, round(segundos * 1000))
+    horas, resto = divmod(milisegundos, 3_600_000)
+    minutos, resto = divmod(resto, 60_000)
+    segs, milis = divmod(resto, 1000)
+    return f"{horas:02d}:{minutos:02d}:{segs:02d},{milis:03d}"
+
+
+def a_srt(segmentos: list[Segmento]) -> str:
+    bloques = [
+        f"{n}\n{marca_srt(s.inicio)} --> {marca_srt(s.fin)}\n{s.texto}\n"
+        for n, s in enumerate(segmentos, start=1)
+    ]
+    return "\n".join(bloques)
+
+
+def a_txt(segmentos: list[Segmento]) -> str:
+    return "\n".join(s.texto for s in segmentos) + "\n"
+
+
+def agrupar(textos: list[str], limite: int = MAX_CARACTERES) -> list[list[str]]:
+    """Agrupa los textos en lotes que caben en una sola petición al traductor."""
+    lotes: list[list[str]] = []
+    actual: list[str] = []
+    tamano = 0
+    for texto in textos:
+        extra = len(texto) + 1  # +1 por el salto de línea que los separa
+        if actual and tamano + extra > limite:
+            lotes.append(actual)
+            actual, tamano = [], 0
+        actual.append(texto)
+        tamano += extra
+    if actual:
+        lotes.append(actual)
+    return lotes
+
+
+def traducir_textos(textos: list[str], origen: str, destino: str, traductor=None) -> list[str]:
+    """Traduce una lista de textos conservando el orden y la cantidad."""
+    if traductor is None:
+        from deep_translator import GoogleTranslator
+
+        traductor = GoogleTranslator(
+            source=CODIGOS_TRADUCTOR.get(origen, origen),
+            target=CODIGOS_TRADUCTOR.get(destino, destino),
+        )
+
+    resultado: list[str] = []
+    for lote in agrupar(textos):
+        # Se envía el lote junto: menos peticiones y mejor contexto.
+        lineas = (traductor.translate("\n".join(lote)) or "").split("\n")
+        if len(lineas) != len(lote):
+            # El traductor unió o partió líneas: se repite una por una.
+            lineas = [traductor.translate(texto) or texto for texto in lote]
+        resultado.extend(linea.strip() for linea in lineas)
+    return resultado
+
+
+def transcribir(modelo, archivo: Path, origen: str | None, destino: str) -> tuple[list[Segmento], str]:
+    """Devuelve los segmentos y el idioma en el que quedaron escritos."""
+    # Whisper sabe traducir directamente al inglés, sin internet.
+    tarea = "translate" if destino == "en" else "transcribe"
+    partes, info = modelo.transcribe(str(archivo), language=origen, task=tarea, vad_filter=True)
+    print(f"  Idioma detectado: {info.language} ({info.language_probability:.0%})")
+
+    segmentos = []
+    for parte in partes:
+        texto = parte.text.strip()
+        if texto:
+            segmentos.append(Segmento(parte.start, parte.end, texto))
+            print(f"  [{marca_srt(parte.start)}] {texto}")
+
+    idioma = "en" if tarea == "translate" else info.language
+    return segmentos, idioma
+
+
+def procesar(modelo, archivo: Path, args) -> None:
+    print(f"\n{archivo.name}")
+    segmentos, idioma = transcribir(modelo, archivo, args.de, args.a)
+    if not segmentos:
+        print("  No se detectó voz en el archivo.")
+        return
+
+    if idioma != args.a:
+        print(f"  Traduciendo {idioma} -> {args.a}...")
+        try:
+            traducidos = traducir_textos([s.texto for s in segmentos], idioma, args.a)
+        except Exception as error:  # sin internet, traductor caído o idioma no admitido
+            print(f"  No se pudo traducir ({type(error).__name__}). Se guarda el texto original en '{idioma}'.", file=sys.stderr)
+        else:
+            segmentos = [Segmento(s.inicio, s.fin, t) for s, t in zip(segmentos, traducidos)]
+            idioma = args.a
+
+    carpeta = args.salida or archivo.parent
+    carpeta.mkdir(parents=True, exist_ok=True)
+    base = carpeta / f"{archivo.stem}.{idioma}"
+    formatos = ["txt", "srt"] if args.formato == "ambos" else [args.formato]
+    for formato in formatos:
+        destino = base.with_name(f"{base.name}.{formato}")
+        contenido = a_srt(segmentos) if formato == "srt" else a_txt(segmentos)
+        destino.write_text(contenido, encoding="utf-8")
+        print(f"  Guardado: {destino}")
+
+
+def leer_argumentos(argv: list[str] | None = None):
+    parser = argparse.ArgumentParser(
+        description="Traduce archivos de audio o video a texto en el idioma que elijas."
+    )
+    parser.add_argument("archivos", nargs="+", type=Path, help="audios o videos (mp3, wav, m4a, mp4...)")
+    parser.add_argument("--a", default="es", metavar="IDIOMA", help="idioma de salida, p. ej. es, en, fr (por defecto: es)")
+    parser.add_argument("--de", default=None, metavar="IDIOMA", help="idioma del audio (por defecto: se detecta solo)")
+    parser.add_argument("--modelo", default="small", help="tiny, base, small, medium o large-v3; más grande = mejor y más lento (por defecto: small)")
+    parser.add_argument("--formato", choices=["txt", "srt", "ambos"], default="ambos", help="texto plano, subtítulos o ambos (por defecto: ambos)")
+    parser.add_argument("--salida", type=Path, default=None, metavar="CARPETA", help="carpeta donde guardar (por defecto: junto al audio)")
+    parser.add_argument("--dispositivo", default="auto", choices=["auto", "cpu", "cuda"], help="cpu o cuda (GPU NVIDIA); por defecto se elige solo")
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = leer_argumentos(argv)
+    args.a = args.a.lower()
+
+    faltantes = [a for a in args.archivos if not a.is_file()]
+    if faltantes:
+        for archivo in faltantes:
+            print(f"No existe el archivo: {archivo}", file=sys.stderr)
+        return 1
+
+    from faster_whisper import WhisperModel
+
+    print(f"Cargando el modelo '{args.modelo}' (la primera vez se descarga)...")
+    modelo = WhisperModel(args.modelo, device=args.dispositivo, compute_type="auto")
+
+    for archivo in args.archivos:
+        procesar(modelo, archivo, args)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
