@@ -79,3 +79,8 @@ def test_procesar_guarda_el_original_si_falla_la_traduccion(tmp_path, monkeypatc
     traducir_audio.procesar(ModeloFalso(), Path("audio.mp3"), argumentos(tmp_path))
     assert (tmp_path / "audio.en.txt").read_text(encoding="utf-8") == "hello\n"
     assert not (tmp_path / "audio.es.txt").exists()
+
+
+def test_falta_gpu_reconoce_el_error_de_librerias():
+    assert traducir_audio.falta_gpu(RuntimeError("Library cublas64_12.dll is not found or cannot be loaded"))
+    assert not traducir_audio.falta_gpu(RuntimeError("otro problema"))

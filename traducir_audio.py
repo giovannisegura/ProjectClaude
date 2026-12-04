@@ -131,6 +131,12 @@ def procesar(modelo, archivo: Path, args) -> None:
         print(f"  Guardado: {destino}")
 
 
+def falta_gpu(error: Exception) -> bool:
+    """Indica si el error se debe a que faltan las librerías de la GPU."""
+    mensaje = str(error).lower()
+    return any(pista in mensaje for pista in ("cublas", "cudnn", "cuda"))
+
+
 def leer_argumentos(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(
         description="Traduce archivos de audio o video a texto en el idioma que elijas."
@@ -161,7 +167,16 @@ def main(argv: list[str] | None = None) -> int:
     modelo = WhisperModel(args.modelo, device=args.dispositivo, compute_type="auto")
 
     for archivo in args.archivos:
-        procesar(modelo, archivo, args)
+        try:
+            procesar(modelo, archivo, args)
+        except RuntimeError as error:
+            if args.dispositivo != "auto" or not falta_gpu(error):
+                raise
+            # Hay tarjeta NVIDIA pero faltan sus librerías (cuBLAS/cuDNN): se usa el procesador.
+            print("  La GPU no está lista (faltan librerías de NVIDIA). Se usa el procesador (CPU).", file=sys.stderr)
+            args.dispositivo = "cpu"
+            modelo = WhisperModel(args.modelo, device="cpu", compute_type="auto")
+            procesar(modelo, archivo, args)
     return 0
 
 
