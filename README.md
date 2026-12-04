@@ -14,14 +14,17 @@ pip install -r requirements.txt
 
 ## Uso con ventana (lo más fácil)
 
-En Windows, haz doble clic en **`Abrir traductor.bat`**. En la ventana:
+En Windows, haz doble clic en **`Abrir traductor.bat`** (la primera vez instala solo
+lo que falte). En la ventana:
 
-1. Pulsa **Elegir audio…** y selecciona tu archivo.
-2. Elige el idioma de salida y la calidad.
-3. Pulsa **Transcribir**. Al terminar verás el texto en la ventana, y se guardan
-   el `.txt` y el `.srt` junto al audio.
+1. Pulsa **Elegir audio o video…** y selecciona tu archivo.
+2. Elige en qué idioma está el audio y en qué idioma quieres el texto. Puedes dejar
+   que detecte el idioma solo, o pedir el mismo idioma para no traducir.
+3. Elige la calidad: de **Rápida** a **Máxima**.
+4. Pulsa **Transcribir**. Verás el avance y, al terminar, el texto en la ventana;
+   el `.txt` y el `.srt` se guardan junto al audio.
 
-En Mac o Linux se abre con `python interfaz.py`.
+Tiene modo claro y modo oscuro. En Mac o Linux se abre con `python interfaz.py`.
 
 ## Uso desde la terminal
 
@@ -43,9 +46,9 @@ python traducir_audio.py audio1.wav audio2.m4a --a fr --modelo medium --salida t
 
 | Opción | Qué hace | Por defecto |
 | --- | --- | --- |
-| `--a` | Idioma de salida (`es`, `en`, `fr`, `pt`, `de`...) | `es` |
-| `--de` | Idioma del audio | se detecta solo |
-| `--modelo` | `tiny`, `base`, `small`, `medium`, `large-v3` (más grande = mejor y más lento) | `small` |
+| `--a` | Idioma de salida (`es`, `en`, `fr`, `pt`, `de`...); `original` para no traducir | `es` |
+| `--de` | Idioma del audio; indicarlo mejora el resultado | se detecta solo |
+| `--modelo` | `tiny`, `base`, `small`, `medium`, `large-v3`, `large-v3-turbo` (más grande = mejor y más lento) | `small` |
 | `--formato` | `txt`, `srt` o `ambos` | `ambos` |
 | `--salida` | Carpeta donde guardar | junto al audio |
 | `--dispositivo` | `cpu` o `cuda` (GPU NVIDIA) | se elige solo |
@@ -64,7 +67,8 @@ Si no están instaladas, el programa usa el procesador automáticamente.
 
 1. [faster-whisper](https://github.com/SYSTRAN/faster-whisper) escucha el audio en tu
    computadora y lo pasa a texto. El modelo se descarga la primera vez que lo usas.
-2. Si pides inglés (`--a en`), el mismo modelo traduce, sin usar internet.
+2. Si pides inglés (`--a en`), el mismo modelo traduce, sin usar internet
+   (salvo con `large-v3-turbo`, que solo transcribe).
 3. Para cualquier otro idioma, el texto (no el audio) se envía a Google Translate
    mediante [deep-translator](https://github.com/nidhaloff/deep-translator), así que
    ese paso necesita internet.
