@@ -39,6 +39,16 @@ python traducir_audio.py audio1.wav audio2.m4a --a fr --modelo medium --salida t
 | `--salida` | Carpeta donde guardar | junto al audio |
 | `--dispositivo` | `cpu` o `cuda` (GPU NVIDIA) | se elige solo |
 
+## Usar la tarjeta gráfica (opcional)
+
+Con una tarjeta NVIDIA va mucho más rápido. Instala sus librerías una sola vez:
+
+```bash
+pip install nvidia-cublas-cu12 nvidia-cudnn-cu12
+```
+
+Si no están instaladas, el programa usa el procesador automáticamente.
+
 ## Cómo funciona
 
 1. [faster-whisper](https://github.com/SYSTRAN/faster-whisper) escucha el audio en tu

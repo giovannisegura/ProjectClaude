@@ -137,6 +137,20 @@ def falta_gpu(error: Exception) -> bool:
     return any(pista in mensaje for pista in ("cublas", "cudnn", "cuda"))
 
 
+def preparar_gpu_windows() -> None:
+    """En Windows, deja a la vista las librerías de NVIDIA instaladas con pip."""
+    if sys.platform != "win32":
+        return
+    import os
+    import site
+
+    carpetas = site.getsitepackages() + [site.getusersitepackages()]
+    for carpeta in carpetas:
+        for bin_nvidia in Path(carpeta).glob("nvidia/*/bin"):
+            os.add_dll_directory(str(bin_nvidia))
+            os.environ["PATH"] = f"{bin_nvidia}{os.pathsep}{os.environ.get('PATH', '')}"
+
+
 def leer_argumentos(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(
         description="Traduce archivos de audio o video a texto en el idioma que elijas."
@@ -161,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"No existe el archivo: {archivo}", file=sys.stderr)
         return 1
 
+    preparar_gpu_windows()
     from faster_whisper import WhisperModel
 
     print(f"Cargando el modelo '{args.modelo}' (la primera vez se descarga)...")
